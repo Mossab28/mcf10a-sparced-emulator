@@ -1,0 +1,261 @@
+\documentclass[11pt]{article}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{siunitx}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+\usepackage{textcomp}
+\usepackage{upgreek}
+
+
+\title{A ten-fold cheaper emulator of a large mechanistic MCF10A cell model,\\ validated by pre-registered tests,
+reproduces a published lineage-resolved drug-response study}
+% AUTHOR: replace by the submitting author's full name and affiliation before submission.
+\author{Moss'Ab\\\small Independent researcher}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Large mechanistic single-cell models such as SPARCED (about 900 species, with stochastic gene expression coupled to
+deterministic signalling) can simulate drug responses of human cell populations, but their cost limits them to a few
+conditions and rules out fitting them to laboratory data. We describe a multi-rate emulator of the SPARCED
+simulation loop that lengthens the coupling step of the signalling ODEs (from \SI{30}{s} to \SI{150}{s} for the
+first two hours and \SI{300}{s} afterwards) while keeping stochastic gene switching at its native \SI{30}{s} step.
+This reduces the number of ODE coupling calls 9.7-fold. Every acceptance test was written, dry-run and hashed
+before the data it judges, and each judge was run once. Under the drug-extended model of Mutsuddy et al.\ (2025),
+a first comparison with 40 cells per arm failed on a death-fraction tolerance that, as we then showed, was below the
+judge's own sampling noise; a pre-registered follow-up with 100 cells per arm and a second independent run of the
+exact engine as noise ceiling passed (no test rejected; pooled death-fraction difference emulator minus exact
+$+0.017$, 95\% CI $[-0.063,+0.096]$) at a measured 9.3-fold CPU saving. We then re-ran the population dose-response
+experiment of Mutsuddy et al.\ (four drugs, 37 arms) with the emulator for 464 CPU-hours (about \$25 of cloud
+compute; about 4\,400 CPU-hours estimated for the exact engine). Against the lab reference we had pre-specified
+(LINCS datasets 20309--20311) three of their four qualitative findings were reproduced; the trametinib agreement
+was not. A post-hoc analysis traced this to the choice of lab reference: the authors compare to the multi-center
+data of Niepel et al.\ (2019), on which our simulated trametinib response agrees at all nine doses (largest
+difference 0.16 GR) and all four findings hold. The two public MCF10A trametinib references differ by about 0.3 GR
+units, more than the emulator error. We argue that cheap, pre-registered emulation makes calibration of such
+models against lab data feasible, and that any such calibration must fix its lab reference in advance.
+\end{abstract}
+
+\section{Introduction}
+Mechanistic models of human cell signalling, gene expression and cell fate are increasingly used to ask how
+populations of cells respond to drugs. SPARCED~\cite{erdem2022} is a large model of this kind for the
+non-transformed mammary epithelial line MCF10A: about 900 species, stochastic gene switching, and
+deterministic signalling, proliferation and apoptosis modules. Mutsuddy et al.~\cite{mutsuddy2025} extended it with
+four drugs (alpelisib, neratinib, palbociclib, trametinib) and simulated lineage-resolved cell populations under
+drug treatment, comparing the resulting growth-rate inhibition (GR) values~\cite{hafner2016} with laboratory
+dose-response data. Their main written findings were that the model over-predicts palbociclib (complete cytostasis
+above 0.1\,$\upmu$M), under-predicts neratinib at high doses, predicts weak alpelisib responses, and agrees with
+the laboratory for trametinib.
+
+Such simulations are expensive: each cell is integrated with a \SI{30}{s} hybrid loop for several simulated days,
+and a population experiment costs thousands of CPU-hours. This makes it impractical to do what would most improve
+the models, namely to fit a few parameters to laboratory data and then test the fitted model on held-out drugs.
+
+Here we ask a narrow question: can the SPARCED simulation loop be made about ten times cheaper without changing
+what the model predicts, under drugs, and is the cheaper engine good enough to reproduce a published study?
+We answer it with tests whose acceptance rules were fixed before the data, and we report the tests that failed.
+
+\section{Methods}
+
+\subsection{Model and protocol}
+We used the drug-extended SPARCED model released with Mutsuddy et al.\ (LinResSims; SPARCED plus 21 drug species
+and 42 drug reactions, extracellular volume \SI{8e-8}{L}), compiled with AMICI~\cite{frohlich2021}. We followed
+their protocol: \SI{48}{h} of serum starvation, then EGF (\SI{3.308}{nM}) and insulin (\SI{1721.76}{nM}) for a
+random duration in generation 0, then the drug, for a total of \SI{75}{h}. A division is called when mitotic cyclin
+B (Mb) peaks above 30 and then falls below 2; a cell dies when the cleaved-to-intact PARP ratio reaches 1. GR values
+at \SI{72}{h} were computed from population counts as $\mathrm{GR}=2^{\log_2(N_{72}/N_0)/\log_2(N^{\mathrm{ctrl}}_{72}/N_0)}-1$~\cite{hafner2016}.
+
+\subsection{The emulator}
+The reference loop alternates every \SI{30}{s} between a stochastic gene-switching step (which sets mRNA levels)
+and an ODE integration of all other species. The emulator keeps the gene/mRNA module on its \SI{30}{s} substep but
+integrates the ODEs over a longer coupling step (\SI{150}{s} during the first \SI{2}{h}, when early ERK and AKT
+dynamics are fast, \SI{300}{s} afterwards), feeding the ODEs the mRNA levels averaged over the substeps. Per
+\SI{72}{h} cell this means 888 ODE coupling calls instead of 8\,640 (9.7-fold fewer). No model parameter is changed.
+The schedule was selected on the original SPARCED model (no drugs) among three candidates, by a pre-written
+cost order, after all three passed two development batches; it then passed a single pre-registered hidden test of
+84 distributional checks (division counts, death, timing of divisions, ERK/AKT features under three stimulation
+conditions) against a held-out reference set. Two earlier schedules failed development and are not used.
+
+\subsection{Pre-registration discipline}
+For every experiment reported here, the acceptance rule and the analysis script were written before any cell was
+simulated, dry-run on synthetic or old data, and fingerprinted with SHA-256 in a dated log. Each judge was run once
+on the real data. Failed experiments are kept and reported. Cloud costs were logged as they occurred.
+
+\subsection{Experiment M1: fidelity under drugs, 40 cells per arm}
+Thirteen arms (control, and three doses of each of the four drugs: \SI{10}{nM}, \SI{100}{nM}, 1\,$\upmu$M),
+40 start cells per arm, run with both the exact engine and the emulator from the same start states and seeds.
+Per arm: Mann--Whitney test on divisions per start cell, Fisher test on death fraction, Kolmogorov--Smirnov tests
+on phospho-ERK, phospho-AKT and time of first division; 55 tests in one Bonferroni family at $\alpha=0.01$.
+Pass required no rejection and, per arm, $|\Delta n_{\mathrm{div}}|\le 0.25$ and $|\Delta \mathrm{dead}|\le 0.10$.
+
+\subsection{Experiment M1b: fidelity with a noise ceiling, 100 cells per arm}
+Written after M1 failed and before any M1b cell. The three trametinib arms (the ones that failed M1), 100 start
+cells per arm, three runs each: exact engine (seed set A), emulator (seed set A), and exact engine with an
+independent seed set B. The main comparison (exact A vs emulator, 15 tests, Bonferroni $\alpha=0.01$) used the same
+tests and tolerances as M1. The exact-A vs exact-B comparison measured the ceiling: how far two runs of the exact
+engine differ. The verdict was PASS (no rejection, tolerances met), UNRESOLVED (no rejection, a tolerance missed, but
+the ceiling also misses it), or FAIL.
+
+\subsection{Experiment M2: reproduction of the population dose-response study}
+Thirty-seven arms (control and nine doses from \SI{1}{nM} to 10\,$\upmu$M for each drug), with lineage-resolved
+populations run with the emulator. Four checks were written from the authors' sentences before any M2 cell:
+R1, palbociclib simulated GR $\le 0.1$ at every dose $\ge 0.1\,\upmu$M;
+R2, neratinib simulated GR exceeds lab GR by $\ge 0.3$ at the two highest doses with lab data;
+R3, trametinib $|\mathrm{sim}-\mathrm{lab}|\le 0.25$ at a majority of doses with lab data;
+R4, alpelisib simulated GR $\ge 0.5$ at a majority of doses.
+The pre-specified lab reference was the HMS LINCS MCF10A datasets 20309--20311 (three biological replicates,
+time point nearest \SI{72}{h}, log-linear interpolation to the simulated doses). These lab values had been read in
+earlier work, so M2 is a reproduction, not a blind test.
+
+\subsection{Post-hoc analysis: the authors' lab reference}
+After the M2 verdict we read the authors' figure code (LinResSims, \texttt{figure\_2defg.ipynb}). It compares to the
+multi-center MCF10A data of Niepel et al.~\cite{niepel2019} (eight data sources from five centers; Synapse syn18456348, the source cited in their paper), taking, for
+each simulated dose, the median of all lab GR values within 1e-4\,$\upmu$M of that dose. We applied the same
+four rules, unchanged, with this reference and this matching rule, to the unchanged simulated GR values. This
+analysis was not pre-registered and is reported as such.
+
+\section{Results}
+
+\subsection{M1 failed on a tolerance below its own noise}
+No test was rejected in M1 (0 of 55), and 11 of 13 arms met both tolerances. Two trametinib arms missed the death
+tolerance: death fraction 0.60 (exact) vs 0.425 (emulator) at \SI{100}{nM}, and 0.60 vs 0.475 at
+1\,$\upmu$M. With 40 cells per side the standard error of a difference of two death fractions near 0.5 is about
+0.11, so a 0.10 tolerance could be missed by two identical engines. M1 is recorded as FAIL. Measured CPU:
+827\,654~s exact vs 86\,080~s emulator, 9.6-fold.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig_fidelity.pdf}
+\caption{Experiment M1b (100 start cells per arm, trametinib). Left and centre: death fraction and divisions per
+start cell for the exact engine (seed sets A and B) and the emulator (seed set A). Error bars: binomial standard
+error of the exact-A death fraction. Right: CPU-hours per arm and measured speed-up.}
+\label{fig:fidelity}
+\end{figure}
+
+\subsection{M1b passed; two exact runs differ more than exact and emulator}
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{lcccccc}
+\toprule
+& \multicolumn{3}{c}{death fraction} & \multicolumn{3}{c}{divisions per start cell}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+trametinib & exact A & emulator & exact B & exact A & emulator & exact B\\
+\midrule
+\SI{10}{nM}  & 0.42 & 0.43 & 0.38 & 0.46 & 0.48 & 0.52\\
+\SI{100}{nM} & 0.46 & 0.45 & 0.56 & 0.45 & 0.47 & 0.42\\
+1\,$\upmu$M & 0.43 & 0.48 & 0.57 & 0.47 & 0.49 & 0.46\\
+\bottomrule
+\end{tabular}
+\caption{Experiment M1b, 100 start cells per arm and engine. Emulator and exact A share seeds; exact B uses
+independent seeds and measures the noise ceiling.}
+\label{tab:m1b}
+\end{table}
+No test of the main comparison was rejected (15 tests) and every arm met both tolerances
+(Table~\ref{tab:m1b}, Fig.~\ref{fig:fidelity}); the verdict is PASS. The pooled death-fraction difference was
+$+0.017$ (95\% CI $[-0.063,+0.096]$) for emulator minus exact, against $+0.067$ ($[-0.013,+0.146]$) for the second
+exact run minus the first. The ceiling comparison itself missed the 0.10 death tolerance in two arms
+(0.46 vs 0.56 and 0.43 vs 0.57): at this sample size, two runs of the exact engine with different seeds differ more
+than the exact engine and the emulator run with the same seeds. Measured CPU saving: 9.3-fold.
+
+\subsection{M2: three of four findings reproduced against the pre-specified reference}
+All 37 arms completed (no failed segment) in 464 CPU-hours with the emulator; at the measured 9.3--9.6-fold ratio the
+exact engine would need about 4\,400 CPU-hours. The control population grew by 1.76 doublings in \SI{72}{h}.
+Against LINCS 20309--20311 (Fig.~\ref{fig:gr}, grey):
+R1 held (palbociclib simulated GR 0.01 at every dose $\ge 0.1\,\upmu$M, lab 0.74 to 0.28);
+R2 held (neratinib at 3.16\,$\upmu$M: simulated 0.65, lab $-0.06$);
+R4 held (alpelisib simulated GR 0.54--0.92);
+R3 failed: simulated trametinib was much stronger than this lab reference (simulated 0.21, 0.12, 0.14, 0.00 vs lab
+0.64, 0.48, 0.55, 0.33 at 0.01, 0.032, 0.1 and 1\,$\upmu$M). The pre-registered verdict is ``not reproduced,
+three of four''.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig_gr.pdf}
+\caption{GR values at \SI{72}{h}. Orange: lineage-resolved populations simulated with the emulator (experiment
+M2). Grey: the lab reference fixed before M2 (LINCS 20309--20311). Blue: the reference used by Mutsuddy et al.,
+the median of the multi-center data of Niepel et al.\ (2019), matched as in their figure code (post-hoc).}
+\label{fig:gr}
+\end{figure}
+
+\subsection{Post-hoc: the trametinib gap is a difference between lab references}
+On the authors' reference (Fig.~\ref{fig:gr}, blue), MCF10A is much more sensitive to trametinib: median GR 0.32,
+0.18, 0.17 and 0.16 at 0.01, 0.032, 0.1 and 1\,$\upmu$M. Our simulated trametinib response lies within 0.25 of
+it at all nine doses (largest difference 0.16), and R1, R2 and R4 still hold, so all four findings of Mutsuddy et
+al.\ are reproduced on their own reference. The emulator's simulated values did not change between the two
+analyses; only the lab reference did. The two public references differ by about 0.3 GR units for trametinib between
+\SI{10}{nM} and 1\,$\upmu$M, consistent with the inter-center variability reported by Niepel et
+al.~\cite{niepel2019}.
+
+\section{Discussion}
+The emulator changes no parameter of the model, only how often the slow and fast parts of the hybrid loop talk to
+each other. Under drugs, with 100 cells per arm, the emulator was closer to the exact engine run with the same seeds
+than the exact engine was to itself with other seeds. For the endpoints tested here, its error is below the
+stochastic noise of the model.
+
+At about ten times lower cost, a full reproduction of a published lineage-resolved dose-response study took about
+\$25 of on-demand cloud compute. This matters less for reproduction than for what comes next. Fitting a few
+parameters of a model like SPARCED to dose-response data, and testing the fit on drugs held out of training,
+requires many population simulations; a ten-fold saving moves such a study from impractical to routine.
+
+The trametinib episode carries a lesson for that next step. Whether the model ``agrees with the lab'' for trametinib
+depended entirely on which of two public MCF10A datasets is called the lab, and the difference between them
+(about 0.3 GR) is larger than the emulator's error. A calibration study must therefore fix its lab reference, and
+the matching rule between simulated and measured doses, in its public pre-registration, before reading the data.
+
+\paragraph{Limitations.}
+Fidelity was tested under drugs only for trametinib with 100 cells (M1b) and for all four drugs with 40 cells (M1,
+which failed on a tolerance it could not resolve); the endpoints are division counts, death, timing of first
+division and two phospho-proteins, not every species. The emulator schedule sits close to its limit: a schedule
+differing only in the first two hours failed development. M2 was run once with the emulator and not with the exact
+engine. The lab values had been seen before M2, so neither analysis is blind, and the agreement on the authors'
+reference is post-hoc. We do not claim that the model predicts the laboratory better than the original authors do:
+the simulated values are theirs, made cheaper.
+
+\section*{Data and code availability}
+The model is from LinResSims (\url{https://github.com/SPARCED/LinResSims}). Lab data: HMS LINCS datasets
+20309--20311 (\url{https://lincs.hms.harvard.edu}) and Niepel et al.\ (2019)
+(\url{https://github.com/labsyspharm/MCF10A_DR_reproducibility}, \texttt{grvalues\_merged.csv}). The emulator,
+pre-registrations with their SHA-256 fingerprints and dated logs, judge scripts, reduced simulation outputs and
+verdict files are available at \url{https://github.com/Mossab28/mcf10a-sparced-emulator} (GPL-2.0).
+
+\section*{Use of AI tools}
+The emulator code, the simulation runs, the statistical analyses and the first draft of this manuscript were produced
+with the help of an AI coding assistant (Anthropic Claude), working under the author's direction. The author takes
+full responsibility for the content.
+
+\section*{Cost}
+Total cloud compute for the experiments reported here (build, M1, M1b, M2): about \$56 on on-demand AWS instances
+(M1 \$16, M1b \$15, M2 \$25); the post-hoc analysis required no compute.
+
+\begin{thebibliography}{9}
+\bibitem{erdem2022} C.~Erdem, A.~Mutsuddy, E.~M.~Bensman, et al.
+\newblock A scalable, open-source implementation of a large-scale mechanistic model for single cell proliferation
+and death signaling.
+\newblock \emph{Nature Communications} 13:3555, 2022.
+
+\bibitem{mutsuddy2025} A.~Mutsuddy, J.~R.~Huggins, A.~K.~Amrit, et al.
+\newblock Mechanistic modeling of cell viability assays with \emph{in silico} lineage tracing.
+\newblock \emph{PLoS Computational Biology} 21(8):e1013156, 2025.
+
+\bibitem{hafner2016} M.~Hafner, M.~Niepel, M.~Chung, P.~K.~Sorger.
+\newblock Growth rate inhibition metrics correct for confounders in measuring sensitivity to cancer drugs.
+\newblock \emph{Nature Methods} 13:521--527, 2016.
+
+\bibitem{niepel2019} M.~Niepel, M.~Hafner, C.~E.~Mills, et al.
+\newblock A multi-center study on the reproducibility of drug-response assays in mammalian cell lines.
+\newblock \emph{Cell Systems} 9:35--48, 2019.
+
+\bibitem{frohlich2021} F.~Fr\"ohlich, D.~Weindl, Y.~Sch\"alte, et al.
+\newblock AMICI: high-performance sensitivity analysis for large ordinary differential equation models.
+\newblock \emph{Bioinformatics} 37:3676--3677, 2021.
+\end{thebibliography}
+
+\end{document}

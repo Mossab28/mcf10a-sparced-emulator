@@ -1,0 +1,7 @@
+tol 1e-08 1e-16
+drug trame_EC 1000.0 nM
+/work/ext/SPARCED/bin/modules/SGEmodule.py:44: RuntimeWarning: invalid value encountered in divide
+  aa = np.divide(TAs,tck50as)
+/work/ext/SPARCED/bin/modules/SGEmodule.py:47: RuntimeWarning: invalid value encountered in divide
+  bb = np.divide(TRs,tck50rs)
+seed 15100010 steps 875 wall 225.5s sge 4.8s ode 220.6s dead_at 255300

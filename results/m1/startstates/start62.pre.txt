@@ -1,0 +1,6 @@
+tol 1e-08 1e-16
+/work/ext/SPARCED/bin/modules/SGEmodule.py:44: RuntimeWarning: invalid value encountered in divide
+  aa = np.divide(TAs,tck50as)
+/work/ext/SPARCED/bin/modules/SGEmodule.py:47: RuntimeWarning: invalid value encountered in divide
+  bb = np.divide(TRs,tck50rs)
+seed 15000062 steps 5760 wall 1381.5s sge 7.3s ode 1374.2s dead_at -1.0
